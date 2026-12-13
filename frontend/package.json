@@ -1,0 +1,42 @@
+{
+  "name": "supermarket-billing-frontend",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@astryxdesign/core": "0.7.23",
+    "@astryxdesign/theme-stone": "0.7.23",
+    "@fontsource/jetbrains-mono": "^5.3.1",
+    "@fontsource/noto-sans-malayalam": "^5.3.1",
+    "@fontsource/plus-jakarta-sans": "^5.3.1",
+    "@phosphor-icons/react": "^2.1.7",
+    "chart.js": "^4.4.8",
+    "clsx": "^2.1.1",
+    "motion": "^12.4.7",
+    "react": "^19.0.0",
+    "react-chartjs-2": "^5.3.0",
+    "react-dom": "^19.0.0",
+    "tailwind-merge": "^3.0.2"
+  },
+  "devDependencies": {
+    "@astryxdesign/cli": "0.7.23",
+    "@tailwindcss/vite": "^4.0.9",
+    "@testing-library/jest-dom": "^6.6.3",
+    "@testing-library/react": "^16.2.0",
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "@vitejs/plugin-react": "^4.3.4",
+    "jsdom": "^26.0.0",
+    "tailwindcss": "^4.0.9",
+    "typescript": "~5.7.2",
+    "vite": "^6.2.0",
+    "vitest": "^3.0.7"
+  }
+}
