@@ -35,11 +35,19 @@ describe("AppFrame (shell-top-nav)", () => {
     expect(container.querySelector(".astryx-side-nav")).toBeNull();
     expect(container.querySelector(".astryx-top-nav")).not.toBeNull();
     expect(screen.queryByText(/Counter POS/i)).toBeNull();
+    expect(screen.getByText("Dashboard")).toBeInTheDocument();
     expect(screen.getByText("Products")).toBeInTheDocument();
+    expect(screen.getByText("Billing")).toBeInTheDocument();
     expect(screen.getByText("Inventory")).toBeInTheDocument();
     expect(screen.getByText("Purchases")).toBeInTheDocument();
     expect(screen.getByText("Suppliers")).toBeInTheDocument();
     expect(screen.getByText("Reports")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Dashboard"));
+    expect(onNavigate).toHaveBeenCalledWith("dashboard");
+
+    fireEvent.click(screen.getByText("Billing"));
+    expect(onNavigate).toHaveBeenCalledWith("billing");
 
     fireEvent.click(screen.getByText("Inventory"));
     expect(onNavigate).toHaveBeenCalledWith("inventory");

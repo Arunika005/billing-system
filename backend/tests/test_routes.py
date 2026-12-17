@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 
 def test_full_product_inventory_purchase_and_report_api_flow(client) -> None:
     health_res = client.get("/api/health")
@@ -124,3 +126,87 @@ def test_validation_and_not_found_return_structured_json_errors(client) -> None:
     spa_res = client.get("/")
     assert spa_res.status_code == 200
     assert b'<div id="root"></div>' in spa_res.data
+
+
+def test_purchase_credit_sale_payment_and_daily_report_workflow(client) -> None:
+    category_id = client.post(
+        "/api/categories",
+        json={"name": "Staples", "description": "Daily essentials"},
+    ).get_json()["item"]["id"]
+    product = client.post(
+        "/api/products",
+        json={
+            "sku": "SKU-WORKFLOW-01",
+            "barcode": "890111110099",
+            "name": "Sample Rice 1kg",
+            "category_id": category_id,
+            "unit": "pack",
+            "cost_price": 70,
+            "selling_price": 100,
+            "gst_rate": 5,
+            "stock_qty": 2,
+            "reorder_level": 3,
+        },
+    ).get_json()["item"]
+    supplier_id = client.post(
+        "/api/suppliers",
+        json={"name": "Sample Staples Supplier", "phone": "9847009988"},
+    ).get_json()["item"]["id"]
+
+    purchase_response = client.post(
+        "/api/purchases",
+        json={
+            "supplier_id": supplier_id,
+            "purchase_date": datetime.now(UTC).date().isoformat(),
+            "payment_status": "PAID",
+            "items": [
+                {"product_id": product["id"], "quantity": 5, "unit_cost": 70, "gst_rate": 5}
+            ],
+        },
+    )
+    assert purchase_response.status_code == 201
+    listed_products = client.get("/api/products").get_json()["items"]
+    assert next(item for item in listed_products if item["id"] == product["id"])["stock_qty"] == 7
+
+    customer = client.post(
+        "/api/customers",
+        json={"name": "Demo Customer", "phone": "9847001123"},
+    ).get_json()["item"]
+    sale_response = client.post(
+        "/api/billing/sales",
+        json={
+            "payment_mode": "CREDIT",
+            "customer_id": customer["id"],
+            "items": [{"product_id": product["id"], "quantity": 2}],
+        },
+    )
+    assert sale_response.status_code == 201
+    sale = sale_response.get_json()["item"]
+    assert sale["total_amount"] == 210
+    assert sale["items"][0]["product_name"] == "Sample Rice 1kg"
+    listed_products = client.get("/api/products").get_json()["items"]
+    assert next(item for item in listed_products if item["id"] == product["id"])["stock_qty"] == 5
+
+    invoice = client.get(f"/api/billing/sales/{sale['id']}").get_json()["item"]
+    assert invoice["invoice_no"] == sale["invoice_no"]
+    assert invoice["payment_mode"] == "CREDIT"
+    assert invoice["items"][0]["quantity"] == 2
+
+    payment_response = client.post(
+        f"/api/customers/{customer['id']}/payments",
+        json={"amount": 100, "payment_mode": "CASH", "notes": "Demo settlement"},
+    )
+    assert payment_response.status_code == 201
+    assert payment_response.get_json()["customer"]["credit_balance"] == 110
+    ledger = client.get(f"/api/customers/{customer['id']}/ledger").get_json()
+    assert ledger["sales"][0]["invoice_no"] == sale["invoice_no"]
+    assert ledger["payments"][0]["amount"] == 100
+
+    today = datetime.now(UTC).date().isoformat()
+    sales_report = client.get(f"/api/reports/daily-sales?date_from={today}&date_to={today}")
+    assert sales_report.get_json()["totals"]["bill_count"] == 1
+    assert sales_report.get_json()["totals"]["total_sales"] == 210
+    history = client.get(f"/api/reports/transactions?date_from={today}&date_to={today}")
+    references = {row["reference_no"] for row in history.get_json()["items"]}
+    assert sale["invoice_no"] in references
+    assert f"PAY-{payment_response.get_json()['payment']['id']}" in references

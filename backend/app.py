@@ -12,6 +12,8 @@ from backend.config import get_cloud_database_url, get_database_path
 from backend.db.connection import init_db
 from backend.errors import AppError
 from backend.routes import close_db_conn, get_db_conn
+from backend.routes.billing import billing_bp
+from backend.routes.customers import customers_bp
 from backend.routes.inventory import inventory_bp
 from backend.routes.products import products_bp
 from backend.routes.purchases import purchases_bp
@@ -39,6 +41,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     app.register_blueprint(purchases_bp)
     app.register_blueprint(reports_bp)
     app.register_blueprint(sync_bp)
+    app.register_blueprint(customers_bp)
+    app.register_blueprint(billing_bp)
 
     @app.errorhandler(AppError)
     def handle_app_error(err: AppError):

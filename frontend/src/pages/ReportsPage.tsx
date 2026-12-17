@@ -18,6 +18,7 @@ import { VStack } from "@astryxdesign/core/VStack";
 
 import { api } from "@/api/client";
 import type {
+  Customer,
   DailySalesRow,
   ISODateString,
   LowStockReportRow,
@@ -27,9 +28,15 @@ import type {
 } from "@/api/types";
 import { ReportAnalyticsGrid } from "@/components/Reports/ReportAnalyticsGrid";
 import { getMalayalamProductLabel } from "@/data/keralaLocale";
-import { formatINR } from "@/lib/format";
+import { formatINR, roundMoney } from "@/lib/format";
 
-type ReportTab = "sales" | "payments" | "purchases" | "transactions" | "low-stock";
+type ReportTab =
+  | "sales"
+  | "payments"
+  | "purchases"
+  | "transactions"
+  | "low-stock"
+  | "customer-credit";
 
 function getIsoOffset(daysAgo: number): ISODateString {
   const date = new Date();
@@ -65,18 +72,20 @@ export function ReportsPage() {
   });
   const [transactions, setTransactions] = useState<TransactionHistoryRow[]>([]);
   const [lowStockRows, setLowStockRows] = useState<LowStockReportRow[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>([]);
 
   const loadReports = useCallback(async () => {
     setIsLoading(true);
     setLoadError(null);
     try {
       const range = { date_from: dateFrom || undefined, date_to: dateTo || undefined };
-      const [salesRes, payRes, purRes, txRes, lowRes] = await Promise.all([
+      const [salesRes, payRes, purRes, txRes, lowRes, customerRes] = await Promise.all([
         api.getDailySales(range),
         api.getPaymentSummary(range),
         api.getPurchaseReport(range),
         api.getTransactions(range),
         api.getLowStockReport(),
+        api.listCustomers(),
       ]);
       setDailySales(salesRes.items);
       setSalesTotals(salesRes.totals);
@@ -85,6 +94,7 @@ export function ReportsPage() {
       setPurchaseTotals(purRes.totals);
       setTransactions(txRes.items);
       setLowStockRows(lowRes.items);
+      setCustomers(customerRes.items);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : "Failed to load reports");
     } finally {
@@ -318,7 +328,30 @@ export function ReportsPage() {
     },
   ];
 
-  const csvTypeMap: Record<ReportTab, string> = {
+  const creditColumns: TableColumn<Customer>[] = [
+    {
+      key: "name",
+      header: "Customer",
+      renderCell: (customer) => <Text weight="semibold">{customer.name}</Text>,
+    },
+    {
+      key: "phone",
+      header: "Phone",
+      renderCell: (customer) => <Text className="tabular-mono">{customer.phone}</Text>,
+    },
+    {
+      key: "credit_balance",
+      header: "Outstanding Credit",
+      align: "end",
+      renderCell: (customer) => (
+        <Text weight="bold" className="tabular-mono">
+          {formatINR(customer.credit_balance)}
+        </Text>
+      ),
+    },
+  ];
+
+  const csvTypeMap: Record<Exclude<ReportTab, "customer-credit">, string> = {
     sales: "daily-sales",
     payments: "payment-summary",
     purchases: "purchases",
@@ -340,42 +373,48 @@ export function ReportsPage() {
           </VStack>
 
           <HStack gap={2} wrap="wrap" align="end">
-            <DateInput label="From" value={dateFrom} onChange={(val) => setDateFrom(val)} />
-            <DateInput label="To" value={dateTo} onChange={(val) => setDateTo(val)} />
-            <Button
-              size="sm"
-              variant="secondary"
-              label="Today"
-              onClick={() => {
-                const today = getIsoOffset(0);
-                setDateFrom(today);
-                setDateTo(today);
-              }}
-            />
-            <Button
-              size="sm"
-              variant="secondary"
-              label="Last 7 Days"
-              onClick={() => {
-                setDateFrom(getIsoOffset(7));
-                setDateTo(getIsoOffset(0));
-              }}
-            />
+            {activeTab !== "customer-credit" && (
+              <>
+                <DateInput label="From" value={dateFrom} onChange={(val) => setDateFrom(val)} />
+                <DateInput label="To" value={dateTo} onChange={(val) => setDateTo(val)} />
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  label="Today"
+                  onClick={() => {
+                    const today = getIsoOffset(0);
+                    setDateFrom(today);
+                    setDateTo(today);
+                  }}
+                />
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  label="Last 7 Days"
+                  onClick={() => {
+                    setDateFrom(getIsoOffset(7));
+                    setDateTo(getIsoOffset(0));
+                  }}
+                />
+              </>
+            )}
             <Button
               variant="secondary"
               icon={<Icon icon={Printer} size="sm" />}
               label="Print Report"
               onClick={() => window.print()}
             />
-            <Button
-              variant="primary"
-              icon={<Icon icon={DownloadSimple} size="sm" />}
-              label="Export CSV"
-              href={api.getExportCsvUrl(csvTypeMap[activeTab], {
-                date_from: dateFrom || undefined,
-                date_to: dateTo || undefined,
-              })}
-            />
+            {activeTab !== "customer-credit" && (
+              <Button
+                variant="primary"
+                icon={<Icon icon={DownloadSimple} size="sm" />}
+                label="Export CSV"
+                href={api.getExportCsvUrl(csvTypeMap[activeTab], {
+                  date_from: dateFrom || undefined,
+                  date_to: dateTo || undefined,
+                })}
+              />
+            )}
           </HStack>
         </HStack>
       </Section>
@@ -405,6 +444,7 @@ export function ReportsPage() {
           <Tab value="purchases" label="Purchase Reports" />
           <Tab value="transactions" label="Transaction History" />
           <Tab value="low-stock" label="Low-Stock Report" />
+          <Tab value="customer-credit" label="Customer Credit" />
         </TabList>
       </div>
 
@@ -489,6 +529,35 @@ export function ReportsPage() {
                 />
               }
             />
+          )}
+          {activeTab === "customer-credit" && (
+            <VStack gap={3}>
+              <Section padding={4}>
+                <HStack justify="between" align="center">
+                  <Text weight="semibold">Total Outstanding Customer Credit</Text>
+                  <Heading level={3} weight="bold" className="tabular-mono">
+                    {formatINR(
+                      roundMoney(
+                        customers.reduce((total, customer) => total + customer.credit_balance, 0),
+                      ),
+                    )}
+                  </Heading>
+                </HStack>
+              </Section>
+              <Table
+                data={customers.filter((customer) => customer.credit_balance > 0)}
+                columns={creditColumns}
+                idKey="id"
+                hasHover
+                density="balanced"
+                emptyState={
+                  <EmptyState
+                    title="No outstanding customer credit"
+                    description="Credit balances will appear here after credit sales are recorded."
+                  />
+                }
+              />
+            </VStack>
           )}
         </div>
       )}

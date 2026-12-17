@@ -1,6 +1,13 @@
 import type {
   Category,
   CreatePurchasePayload,
+  CreateSalePayload,
+  Customer,
+  CustomerLedger,
+  CustomerPayload,
+  CustomerPayment,
+  CustomerPaymentPayload,
+  CustomerSaleSummary,
   DailySalesRow,
   InventoryItem,
   LowStockReportRow,
@@ -9,6 +16,8 @@ import type {
   ProductPayload,
   Purchase,
   PurchaseReportRow,
+  Sale,
+  SaleItem,
   StockMovement,
   Supplier,
   SupplierPayload,
@@ -123,12 +132,37 @@ const PAYMENT_SUMMARY_SEED: PaymentSummaryRow[] = [
   { payment_mode: "CREDIT", bill_count: 12, total_amount: 3670 },
 ];
 
+const INITIAL_CUSTOMERS: Customer[] = [
+  { id: 1, sync_uuid: "c-1", name: "Ananya Menon", phone: "9847001122", credit_balance: 450, created_at: "2026-12-01T09:00:00", updated_at: "2026-12-15T17:15:00" },
+  { id: 2, sync_uuid: "c-2", name: "Ramesh Nair", phone: "9847002233", credit_balance: 0, created_at: "2026-12-03T10:30:00", updated_at: "2026-12-10T11:20:00" },
+  { id: 3, sync_uuid: "c-3", name: "Deepak Varma", phone: "9847003344", credit_balance: 820, created_at: "2026-12-05T14:00:00", updated_at: "2026-12-14T18:45:00" },
+];
+
+const INITIAL_CUSTOMER_SALES: Record<number, CustomerSaleSummary[]> = {
+  1: [
+    { id: 101, sync_uuid: "cs-1", invoice_no: "INV-20261214-0001", payment_mode: "CREDIT", subtotal: 784.76, tax_amount: 39.24, total_amount: 824, paid_amount: 0, credit_amount: 824, created_at: `${dateShift(2)}T16:10:00` },
+  ],
+  3: [
+    { id: 102, sync_uuid: "cs-2", invoice_no: "INV-20261215-0003", payment_mode: "CREDIT", subtotal: 780.95, tax_amount: 39.05, total_amount: 820, paid_amount: 0, credit_amount: 820, created_at: `${dateShift(1)}T18:45:00` },
+  ],
+};
+
+const INITIAL_CUSTOMER_PAYMENTS: Record<number, CustomerPayment[]> = {
+  1: [
+    { id: 1, sync_uuid: "cp-1", customer_id: 1, amount: 374, payment_mode: "CASH", notes: "Partial counter settlement", created_at: `${dateShift(1)}T17:15:00` },
+  ],
+};
+
 class DemoStore {
   private categories = [...CATEGORIES];
   private products = structuredClone(INITIAL_PRODUCTS);
   private suppliers = structuredClone(INITIAL_SUPPLIERS);
   private purchases = structuredClone(INITIAL_PURCHASES);
   private movements = structuredClone(INITIAL_MOVEMENTS);
+  private customers = structuredClone(INITIAL_CUSTOMERS);
+  private customerSales = structuredClone(INITIAL_CUSTOMER_SALES);
+  private customerPayments = structuredClone(INITIAL_CUSTOMER_PAYMENTS);
+  private sales: Sale[] = [];
   private nextId = 200;
 
   private inventoryItem(p: Product): InventoryItem {
@@ -396,14 +430,37 @@ class DemoStore {
     return { item: created };
   }
 
-  getDailySales() {
+  getDailySales(params: { date_from?: string; date_to?: string } = {}) {
+    const dailySales = new Map(DAILY_SALES_SEED.map((row) => [row.sale_date, { ...row }]));
+    for (const sale of this.sales) {
+      const saleDate = sale.created_at.slice(0, 10);
+      const row = dailySales.get(saleDate) ?? {
+        sale_date: saleDate,
+        bill_count: 0,
+        subtotal: 0,
+        tax_amount: 0,
+        total_sales: 0,
+      };
+      row.bill_count += 1;
+      row.subtotal = roundMoney(row.subtotal + sale.subtotal);
+      row.tax_amount = roundMoney(row.tax_amount + sale.tax_amount);
+      row.total_sales = roundMoney(row.total_sales + sale.total_amount);
+      dailySales.set(saleDate, row);
+    }
+    const items = [...dailySales.values()]
+      .filter(
+        (row) =>
+          (!params.date_from || row.sale_date >= params.date_from) &&
+          (!params.date_to || row.sale_date <= params.date_to),
+      )
+      .sort((a, b) => b.sale_date.localeCompare(a.sale_date));
     return {
-      items: DAILY_SALES_SEED,
+      items,
       totals: {
-        bill_count: DAILY_SALES_SEED.reduce((s, r) => s + r.bill_count, 0),
-        subtotal: roundMoney(DAILY_SALES_SEED.reduce((s, r) => s + r.subtotal, 0)),
-        tax_amount: roundMoney(DAILY_SALES_SEED.reduce((s, r) => s + r.tax_amount, 0)),
-        total_sales: roundMoney(DAILY_SALES_SEED.reduce((s, r) => s + r.total_sales, 0)),
+        bill_count: items.reduce((sum, row) => sum + row.bill_count, 0),
+        subtotal: roundMoney(items.reduce((sum, row) => sum + row.subtotal, 0)),
+        tax_amount: roundMoney(items.reduce((sum, row) => sum + row.tax_amount, 0)),
+        total_sales: roundMoney(items.reduce((sum, row) => sum + row.total_sales, 0)),
       },
     };
   }
@@ -433,7 +490,12 @@ class DemoStore {
     };
   }
 
-  getTransactions(): { items: TransactionHistoryRow[] } {
+  getTransactions(params: {
+    tx_type?: string;
+    date_from?: string;
+    date_to?: string;
+    search?: string;
+  } = {}): { items: TransactionHistoryRow[] } {
     const purchaseTx: TransactionHistoryRow[] = this.purchases.map((p) => ({
       tx_type: "PURCHASE",
       reference_no: p.purchase_no,
@@ -442,12 +504,60 @@ class DemoStore {
       amount: p.total_amount,
       created_at: p.created_at,
     }));
-    const saleTx: TransactionHistoryRow[] = [
+    const sampleSales: TransactionHistoryRow[] = [
       { tx_type: "SALE", reference_no: "INV-2026-1007", party_name: "Walk-in Customer", payment_mode: "DEBIT", amount: 1274, created_at: `${dateShift(0)}T11:30:00` },
       { tx_type: "SALE", reference_no: "INV-2026-1006", party_name: "Walk-in Customer", payment_mode: "CASH", amount: 1718, created_at: `${dateShift(1)}T11:30:00` },
-      { tx_type: "PAYMENT", reference_no: "PAY-1", party_name: "Ananya Menon", payment_mode: "CASH", amount: 374, created_at: `${dateShift(1)}T17:15:00` },
     ];
-    return { items: [...purchaseTx, ...saleTx] };
+    const liveSaleIds = new Set(this.sales.map((sale) => sale.id));
+    const customerSales: TransactionHistoryRow[] = Object.values(this.customerSales)
+      .flat()
+      .filter((sale) => !liveSaleIds.has(sale.id))
+      .map((sale) => {
+        const customer = this.customers.find((item) =>
+          this.customerSales[item.id]?.some((customerSale) => customerSale.id === sale.id),
+        );
+        return {
+          tx_type: "SALE",
+          reference_no: sale.invoice_no,
+          party_name: customer?.name ?? "Customer",
+          payment_mode: sale.payment_mode,
+          amount: sale.total_amount,
+          created_at: sale.created_at,
+        };
+      });
+    const liveSales: TransactionHistoryRow[] = this.sales.map((sale) => ({
+      tx_type: "SALE",
+      reference_no: sale.invoice_no,
+      party_name: sale.customer_name ?? "Walk-in Customer",
+      payment_mode: sale.payment_mode,
+      amount: sale.total_amount,
+      created_at: sale.created_at,
+    }));
+    const payments: TransactionHistoryRow[] = Object.values(this.customerPayments)
+      .flat()
+      .map((payment) => ({
+        tx_type: "PAYMENT",
+        reference_no: `PAY-${payment.id}`,
+        party_name:
+          this.customers.find((customer) => customer.id === payment.customer_id)?.name ?? "Customer",
+        payment_mode: payment.payment_mode,
+        amount: payment.amount,
+        created_at: payment.created_at,
+      }));
+    const search = params.search?.trim().toLowerCase();
+    const items = [...purchaseTx, ...sampleSales, ...customerSales, ...liveSales, ...payments]
+      .filter((row) => !params.tx_type || params.tx_type.toUpperCase() === "ALL" || row.tx_type === params.tx_type?.toUpperCase())
+      .filter((row) => !params.date_from || row.created_at.slice(0, 10) >= params.date_from)
+      .filter((row) => !params.date_to || row.created_at.slice(0, 10) <= params.date_to)
+      .filter(
+        (row) =>
+          !search ||
+          row.reference_no.toLowerCase().includes(search) ||
+          row.party_name.toLowerCase().includes(search),
+      )
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .slice(0, 200);
+    return { items };
   }
 
   getLowStockReport(): { items: LowStockReportRow[]; total_estimated_cost: number } {
@@ -482,6 +592,240 @@ class DemoStore {
       last_synced_at: null,
       last_error: null,
     };
+  }
+
+  listCustomers(params: { search?: string; has_credit?: boolean } = {}): { items: Customer[] } {
+    const q = (params.search ?? "").trim().toLowerCase();
+    const items = this.customers
+      .filter((c) => {
+        if (params.has_credit && c.credit_balance <= 0) return false;
+        if (!q) return true;
+        return c.name.toLowerCase().includes(q) || c.phone.toLowerCase().includes(q);
+      })
+      .sort((a, b) => b.credit_balance - a.credit_balance || a.name.localeCompare(b.name));
+    return { items: structuredClone(items) };
+  }
+
+  getCustomer(id: number): { item: Customer } {
+    const found = this.customers.find((c) => c.id === id);
+    if (!found) throw new ApiError(404, "NOT_FOUND", `Customer ${id} not found.`);
+    return { item: structuredClone(found) };
+  }
+
+  createCustomer(payload: CustomerPayload): { item: Customer } {
+    const name = payload.name.trim();
+    const phone = payload.phone.replaceAll(/[\s\-().]+/g, "").trim();
+    if (!name || !phone) {
+      throw new ApiError(422, "VALIDATION_ERROR", "Customer name and phone are required.");
+    }
+    if (this.customers.some((c) => c.phone === phone)) {
+      throw new ApiError(409, "CONFLICT", `Customer with phone '${phone}' already exists.`);
+    }
+    const now = new Date().toISOString();
+    const created: Customer = {
+      id: ++this.nextId,
+      sync_uuid: `demo-c-${this.nextId}`,
+      name,
+      phone,
+      credit_balance: 0,
+      created_at: now,
+      updated_at: now,
+    };
+    this.customers.push(created);
+    return { item: structuredClone(created) };
+  }
+
+  updateCustomer(id: number, payload: Partial<CustomerPayload>): { item: Customer } {
+    const target = this.customers.find((c) => c.id === id);
+    if (!target) throw new ApiError(404, "NOT_FOUND", `Customer ${id} not found.`);
+    const name = (payload.name ?? target.name).trim();
+    const phone = (payload.phone ?? target.phone).replaceAll(/[\s\-().]+/g, "").trim();
+    if (!name || !phone) {
+      throw new ApiError(422, "VALIDATION_ERROR", "Customer name and phone are required.");
+    }
+    if (this.customers.some((c) => c.id !== id && c.phone === phone)) {
+      throw new ApiError(409, "CONFLICT", `Customer with phone '${phone}' already exists.`);
+    }
+    target.name = name;
+    target.phone = phone;
+    target.updated_at = new Date().toISOString();
+    return { item: structuredClone(target) };
+  }
+
+  getCustomerLedger(id: number): CustomerLedger {
+    const { item } = this.getCustomer(id);
+    return {
+      customer: item,
+      sales: structuredClone(this.customerSales[id] ?? []),
+      payments: structuredClone(this.customerPayments[id] ?? []),
+    };
+  }
+
+  recordCustomerPayment(
+    id: number,
+    payload: CustomerPaymentPayload,
+  ): { customer: Customer; payment: CustomerPayment } {
+    const target = this.customers.find((c) => c.id === id);
+    if (!target) throw new ApiError(404, "NOT_FOUND", `Customer ${id} not found.`);
+    const amount = roundMoney(payload.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new ApiError(422, "VALIDATION_ERROR", "Payment amount must be greater than zero.");
+    }
+    if (amount > target.credit_balance) {
+      throw new ApiError(
+        422,
+        "VALIDATION_ERROR",
+        `Payment amount (${amount.toFixed(2)}) exceeds current credit balance (${target.credit_balance.toFixed(2)}).`,
+      );
+    }
+    const now = new Date().toISOString();
+    target.credit_balance = Math.max(0, roundMoney(target.credit_balance - amount));
+    target.updated_at = now;
+    const payment: CustomerPayment = {
+      id: ++this.nextId,
+      sync_uuid: `demo-cp-${this.nextId}`,
+      customer_id: id,
+      amount,
+      payment_mode: payload.payment_mode,
+      notes: payload.notes?.trim() || null,
+      created_at: now,
+    };
+    this.customerPayments[id] = [payment, ...(this.customerPayments[id] ?? [])];
+    return { customer: structuredClone(target), payment: structuredClone(payment) };
+  }
+
+  listSales(): { items: Sale[] } {
+    return { items: structuredClone(this.sales) };
+  }
+
+  getSale(id: number): { item: Sale } {
+    const found = this.sales.find((s) => s.id === id);
+    if (!found) throw new ApiError(404, "NOT_FOUND", `Sale ${id} not found.`);
+    return { item: structuredClone(found) };
+  }
+
+  createSale(payload: CreateSalePayload): { item: Sale } {
+    if (!payload.items.length) {
+      throw new ApiError(422, "VALIDATION_ERROR", "Cart must contain at least one product.");
+    }
+    let customer: Customer | undefined;
+    if (payload.customer_id) {
+      customer = this.customers.find((c) => c.id === payload.customer_id);
+      if (!customer) throw new ApiError(404, "NOT_FOUND", `Customer ${payload.customer_id} not found.`);
+    }
+    if (payload.payment_mode === "CREDIT" && !customer) {
+      throw new ApiError(422, "VALIDATION_ERROR", "Customer selection is required for CREDIT sales.");
+    }
+
+    const mergedQuantities = new Map<number, number>();
+    for (const row of payload.items) {
+      if (!Number.isInteger(row.quantity) || row.quantity <= 0) {
+        throw new ApiError(422, "VALIDATION_ERROR", "Quantity must be a positive whole number.");
+      }
+      mergedQuantities.set(
+        row.product_id,
+        (mergedQuantities.get(row.product_id) ?? 0) + row.quantity,
+      );
+    }
+
+    const lines: SaleItem[] = [];
+    let subtotal = 0;
+    let taxAmount = 0;
+    for (const [productId, quantity] of mergedQuantities) {
+      const product = this.products.find((p) => p.id === productId && p.is_active === 1);
+      if (!product) throw new ApiError(404, "NOT_FOUND", `Active product ${productId} not found.`);
+      if (product.stock_qty < quantity) {
+        throw new ApiError(
+          409,
+          "INSUFFICIENT_STOCK",
+          `Product '${product.name}' has ${product.stock_qty} units available; cannot deduct ${quantity}.`,
+        );
+      }
+      const lineBase = roundMoney(quantity * product.selling_price);
+      const lineTax = roundMoney(lineBase * (product.gst_rate / 100));
+      const lineTotal = roundMoney(lineBase + lineTax);
+      subtotal = roundMoney(subtotal + lineBase);
+      taxAmount = roundMoney(taxAmount + lineTax);
+      lines.push({
+        id: ++this.nextId,
+        sale_id: 0,
+        product_id: product.id,
+        product_name: product.name,
+        sku: product.sku,
+        unit: product.unit,
+        quantity,
+        unit_price: product.selling_price,
+        gst_rate: product.gst_rate,
+        line_total: lineTotal,
+      });
+    }
+
+    const totalAmount = roundMoney(subtotal + taxAmount);
+    const now = new Date().toISOString();
+    const saleId = ++this.nextId;
+    const invoiceNo = `INV-${now.slice(0, 10).replaceAll("-", "")}-${String(this.sales.length + 1).padStart(4, "0")}`;
+
+    for (const line of lines) {
+      line.sale_id = saleId;
+      const product = this.products.find((p) => p.id === line.product_id)!;
+      product.stock_qty -= line.quantity;
+      this.movements.unshift({
+        id: ++this.nextId,
+        product_id: product.id,
+        product_name: product.name,
+        sku: product.sku,
+        movement_type: "SALE",
+        quantity_delta: -line.quantity,
+        balance_after: product.stock_qty,
+        reference_type: "SALE",
+        reference_id: saleId,
+        reason: `Sale ${invoiceNo}`,
+        created_at: now,
+      });
+    }
+
+    const isCredit = payload.payment_mode === "CREDIT";
+    if (isCredit && customer) {
+      customer.credit_balance = roundMoney(customer.credit_balance + totalAmount);
+      customer.updated_at = now;
+    }
+
+    const sale: Sale = {
+      id: saleId,
+      sync_uuid: `demo-sale-${saleId}`,
+      invoice_no: invoiceNo,
+      customer_id: customer?.id ?? null,
+      customer_name: customer?.name ?? null,
+      customer_phone: customer?.phone ?? null,
+      payment_mode: payload.payment_mode,
+      subtotal,
+      tax_amount: taxAmount,
+      total_amount: totalAmount,
+      paid_amount: isCredit ? 0 : totalAmount,
+      credit_amount: isCredit ? totalAmount : 0,
+      created_at: now,
+      items: lines,
+    };
+    this.sales.unshift(sale);
+    if (customer) {
+      const customerSale: CustomerSaleSummary = {
+        id: sale.id,
+        sync_uuid: sale.sync_uuid,
+        invoice_no: sale.invoice_no,
+        payment_mode: sale.payment_mode,
+        subtotal: sale.subtotal,
+        tax_amount: sale.tax_amount,
+        total_amount: sale.total_amount,
+        paid_amount: sale.paid_amount,
+        credit_amount: sale.credit_amount,
+        created_at: sale.created_at,
+      };
+      this.customerSales[customer.id] = [
+        customerSale,
+        ...(this.customerSales[customer.id] ?? []),
+      ];
+    }
+    return { item: structuredClone(sale) };
   }
 }
 

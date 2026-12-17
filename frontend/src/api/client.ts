@@ -2,6 +2,12 @@ import { demoStore } from "./demoStore";
 import type {
   Category,
   CreatePurchasePayload,
+  CreateSalePayload,
+  Customer,
+  CustomerLedger,
+  CustomerPayload,
+  CustomerPayment,
+  CustomerPaymentPayload,
   DailySalesRow,
   InventoryItem,
   LowStockReportRow,
@@ -10,6 +16,7 @@ import type {
   ProductPayload,
   Purchase,
   PurchaseReportRow,
+  Sale,
   StockMovement,
   Supplier,
   SupplierPayload,
@@ -179,7 +186,7 @@ export const api = {
     requestOrDemo<{
       items: DailySalesRow[];
       totals: { bill_count: number; subtotal: number; tax_amount: number; total_sales: number };
-    }>(`/api/reports/daily-sales${buildQuery(params)}`, () => demoStore.getDailySales()),
+    }>(`/api/reports/daily-sales${buildQuery(params)}`, () => demoStore.getDailySales(params)),
   getPaymentSummary: (params: { date_from?: string; date_to?: string } = {}) =>
     requestOrDemo<{ items: PaymentSummaryRow[]; grand_total: number }>(
       `/api/reports/payment-summary${buildQuery(params)}`,
@@ -193,7 +200,7 @@ export const api = {
   getTransactions: (params: { tx_type?: string; date_from?: string; date_to?: string; search?: string } = {}) =>
     requestOrDemo<{ items: TransactionHistoryRow[] }>(
       `/api/reports/transactions${buildQuery(params)}`,
-      () => demoStore.getTransactions(),
+      () => demoStore.getTransactions(params),
     ),
   getLowStockReport: () =>
     requestOrDemo<{ items: LowStockReportRow[]; total_estimated_cost: number }>(
@@ -208,4 +215,46 @@ export const api = {
     requestOrDemo<SyncStatus>("/api/sync/status", () => demoStore.getSyncStatus()),
   triggerSyncNow: () =>
     requestOrDemo<SyncStatus>("/api/sync/now", () => demoStore.getSyncStatus(), { method: "POST" }),
+
+  // Customers & Credit
+  listCustomers: (params: { search?: string; has_credit?: boolean } = {}) =>
+    requestOrDemo<{ items: Customer[] }>(`/api/customers${buildQuery(params)}`, () =>
+      demoStore.listCustomers(params),
+    ),
+  getCustomer: (id: number) =>
+    requestOrDemo<{ item: Customer }>(`/api/customers/${id}`, () => demoStore.getCustomer(id)),
+  createCustomer: (payload: CustomerPayload) =>
+    requestOrDemo<{ item: Customer }>("/api/customers", () => demoStore.createCustomer(payload), {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateCustomer: (id: number, payload: Partial<CustomerPayload>) =>
+    requestOrDemo<{ item: Customer }>(
+      `/api/customers/${id}`,
+      () => demoStore.updateCustomer(id, payload),
+      { method: "PUT", body: JSON.stringify(payload) },
+    ),
+  getCustomerLedger: (id: number) =>
+    requestOrDemo<CustomerLedger>(`/api/customers/${id}/ledger`, () =>
+      demoStore.getCustomerLedger(id),
+    ),
+  recordCustomerPayment: (id: number, payload: CustomerPaymentPayload) =>
+    requestOrDemo<{ customer: Customer; payment: CustomerPayment }>(
+      `/api/customers/${id}/payments`,
+      () => demoStore.recordCustomerPayment(id, payload),
+      { method: "POST", body: JSON.stringify(payload) },
+    ),
+
+  // Billing & Checkout
+  listSales: (limit = 50) =>
+    requestOrDemo<{ items: Sale[] }>(`/api/billing/sales${buildQuery({ limit })}`, () =>
+      demoStore.listSales(),
+    ),
+  getSale: (id: number) =>
+    requestOrDemo<{ item: Sale }>(`/api/billing/sales/${id}`, () => demoStore.getSale(id)),
+  createSale: (payload: CreateSalePayload) =>
+    requestOrDemo<{ item: Sale }>("/api/billing/sales", () => demoStore.createSale(payload), {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 };

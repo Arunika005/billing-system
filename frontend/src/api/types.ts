@@ -173,3 +173,92 @@ export type SyncStatus = {
   last_synced_at: string | null;
   last_error: string | null;
 };
+
+export type Customer = {
+  id: number;
+  sync_uuid: string;
+  name: string;
+  phone: string;
+  credit_balance: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type CustomerPayload = {
+  name: string;
+  phone: string;
+};
+
+export type CustomerSaleSummary = {
+  id: number;
+  sync_uuid: string;
+  invoice_no: string;
+  payment_mode: "CASH" | "DEBIT" | "CREDIT";
+  subtotal: number;
+  tax_amount: number;
+  total_amount: number;
+  paid_amount: number;
+  credit_amount: number;
+  created_at: string;
+};
+
+export type CustomerPayment = {
+  id: number;
+  sync_uuid: string;
+  customer_id: number;
+  amount: number;
+  payment_mode: "CASH" | "DEBIT" | "CREDIT";
+  notes: string | null;
+  created_at: string;
+};
+
+export type CustomerPaymentPayload = {
+  amount: number;
+  payment_mode: "CASH" | "DEBIT";
+  notes?: string;
+};
+
+export type CustomerLedger = {
+  customer: Customer;
+  sales: CustomerSaleSummary[];
+  payments: CustomerPayment[];
+};
+
+export type SaleItem = {
+  id: number;
+  sale_id: number;
+  product_id: number;
+  product_name: string;
+  sku: string;
+  unit: string;
+  quantity: number;
+  unit_price: number;
+  gst_rate: number;
+  line_total: number;
+};
+
+export type Sale = {
+  id: number;
+  sync_uuid: string;
+  invoice_no: string;
+  customer_id: number | null;
+  customer_name: string | null;
+  customer_phone: string | null;
+  payment_mode: "CASH" | "DEBIT" | "CREDIT";
+  subtotal: number;
+  tax_amount: number;
+  total_amount: number;
+  paid_amount: number;
+  credit_amount: number;
+  created_at: string;
+  items: SaleItem[];
+};
+
+export type CreateSalePayload = {
+  payment_mode: "CASH" | "DEBIT" | "CREDIT";
+  customer_id?: number | null;
+  items: Array<{
+    product_id: number;
+    quantity: number;
+  }>;
+};

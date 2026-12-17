@@ -60,6 +60,24 @@ describe("ReportsPage", () => {
           }),
         });
       }
+      if (url === "/api/customers") {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            items: [
+              {
+                id: 1,
+                sync_uuid: "customer-1",
+                name: "Ananya Menon",
+                phone: "9847001122",
+                credit_balance: 450,
+                created_at: "2026-12-01T09:00:00",
+                updated_at: "2026-12-15T17:15:00",
+              },
+            ],
+          }),
+        });
+      }
       return Promise.resolve({
         ok: true,
         json: async () => ({
@@ -98,5 +116,9 @@ describe("ReportsPage", () => {
     await waitFor(() => {
       expect(screen.getByText("Sunflower Oil 1L")).toBeInTheDocument();
     });
+
+    fireEvent.click(screen.getAllByText("Customer Credit")[0]);
+    expect(screen.getByText("Ananya Menon")).toBeInTheDocument();
+    expect(screen.getAllByText("₹450.00")).toHaveLength(2);
   });
 });

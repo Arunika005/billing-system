@@ -4,11 +4,14 @@ import {
   ArrowsClockwise,
   ChartBar,
   Cube,
+  CurrencyDollar,
+  House,
   Keyboard,
   Package,
   ShoppingBag,
   Storefront,
   Truck,
+  Users,
   WarningCircle,
 } from "@phosphor-icons/react";
 import { AppShell } from "@astryxdesign/core/AppShell";
@@ -35,6 +38,9 @@ import type { SyncStatus } from "@/api/types";
 import { isInteractiveFocusTarget, useShortcutSettings } from "@/context/ShortcutContext";
 
 export type AppRoute =
+  | "billing"
+  | "customers"
+  | "dashboard"
   | "products"
   | "inventory"
   | "purchases"
@@ -154,6 +160,18 @@ export function AppFrame({
           startContent={
             <>
               <TopNavItem
+                label="Dashboard"
+                icon={<Icon icon={House} size="sm" />}
+                isSelected={activeRoute === "dashboard"}
+                onClick={() => onNavigate("dashboard")}
+              />
+              <TopNavItem
+                label="Billing"
+                icon={<Icon icon={CurrencyDollar} size="sm" />}
+                isSelected={activeRoute === "billing"}
+                onClick={() => onNavigate("billing")}
+              />
+              <TopNavItem
                 label="Products"
                 icon={<Icon icon={Package} size="sm" />}
                 isSelected={activeRoute === "products"}
@@ -182,6 +200,12 @@ export function AppFrame({
                 icon={<Icon icon={ChartBar} size="sm" />}
                 isSelected={activeRoute === "reports"}
                 onClick={() => onNavigate("reports")}
+              />
+              <TopNavItem
+                label="Customers"
+                icon={<Icon icon={Users} size="sm" />}
+                isSelected={activeRoute === "customers"}
+                onClick={() => onNavigate("customers")}
               />
             </>
           }

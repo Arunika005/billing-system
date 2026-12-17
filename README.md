@@ -1,102 +1,123 @@
-# Kairali Fresh — Supermarket Billing & Inventory System (Person 2)
+# Kairali Fresh Supermarket Billing System
 
-Production-ready local-first **Product, Inventory, Purchase & Reporting** system for small retail supermarkets (Kerala State GST `32` & INR `₹`), built on branch **`feature/product-inventory-purchase-management`**.
+A local-first supermarket operations prototype for product catalogues, stock control, checkout, customer credit, purchasing, suppliers, and reports. The application uses INR (₹), supports Kerala GST rates, and runs with a local SQLite database without requiring cloud credentials.
 
-Designed cleanly as a **2-Mode Counter-First Astryx Neo-Ledger (`vellum-cobalt`)** application backed by Python **Flask + SQLite (`WAL`)** with a single-command launcher and explicit handoff documentation for the **Person 1** developer (**Dashboard, Billing POS & Customer Credit**).
+## Features
 
----
+- **Dashboard:** Live product and customer counts, today's sales and bill count, outstanding customer credit, low-stock alerts, and recent sales.
+- **Products:** Create, edit, search, scan by SKU/barcode, and safely archive products that are already referenced by transactions.
+- **Inventory:** Current balances, stock adjustments with reasons, movement history, low-stock alerts, and protection against negative stock.
+- **Billing & Checkout:** Product search and barcode entry, quantity-managed cart, GST totals, Cash/Debit/Credit checkout, stock deduction, customer credit updates, and printable invoices. A sale and its stock/credit effects are committed atomically.
+- **Customers:** Search and edit customer records, view sales and payment ledgers, track balances, and record payments with overpayment validation.
+- **Purchases & Suppliers:** Manage suppliers and multi-item purchase orders; successful purchases update stock and retain purchase history.
+- **Reports:** Daily sales, payment modes, purchases, transaction history, low stock, customer credit balances, CSV exports, and print views.
+- **Local persistence:** Flask APIs use SQLite; sample data is seeded once for an empty database. Offline frontend demo data is available when the API cannot be reached.
 
-## Implemented Modules (Person 2 Scope)
+## Technology
 
-1. **Product Management (`ProductsPage`):**
-   - Full catalog CRUD, categories, GST slabs (`0% / 5% / 12% / 18% / 28%`), unit pricing & profit margins, reorder thresholds, and safe archive-on-reference deletion (`is_active = 0`).
-   - Instant bilingual search across English names, self-hosted **Noto Sans Malayalam** (`400–700`) labels, SKU, and barcode lookup (`/` or `F8` focus, `Enter` scan match).
-2. **Inventory & Stock Control (`InventoryPage`):**
-   - Live stock balances, cost valuation, `<Banner status="warning">` low-stock triage, and audited manual stock adjustments (`AdjustStockDrawer` / mobile `BottomSheet`).
-   - Strict non-negative stock invariant enforced atomically in both `InventoryService` (`InsufficientStockError`, HTTP `409`) and SQLite `CHECK (stock_qty >= 0)`, plus immutable `stock_movements` history.
-3. **Purchase & Supplier Management (`PurchasesPage`, `NewPurchasePage`, `SuppliersPage`):**
-   - Wholesale vendor directory with State `32` GSTIN tracking.
-   - Multi-line purchase entry with automatic GST tax calculation (`PO-YYYYMMDD-NNNN`), atomic stock increment, `PURCHASE` audit entries, and printable two-column wholesale receipt view.
-4. **Reports & Store History (`ReportsPage`):**
-   - `dashboard-scorecard` analytics isolating Chart.js daily sales bar & Cash/Debit/Credit doughnut charts, largest-remainder `100%` payment splits, unified transaction history, printable low-stock reorder schedules, and CSV export.
-5. **Local-First Persistence & Outbox (`SyncService`):**
-   - Operates 100% locally in `LOCAL_READY` mode with zero cloud credentials while logging idempotent `sync_uuid` records in `sync_outbox`.
+- Frontend: React 19, TypeScript, Vite, Tailwind CSS, Astryx design system
+- Backend: Python, Flask
+- Database: SQLite with foreign keys, WAL mode, and atomic transaction helpers
+- Tests: Vitest / Testing Library and pytest; Ruff for Python linting
 
----
+## Project structure
 
-## Quick Start on Your Desktop (Full Stack — Zero Cloud Needed)
-
-Works offline out of the box on **Linux, macOS, and Windows** (`Python 3.11+` and `Node.js 22+` required).
-
-### Option A — Single-Command Production Full Stack (`http://127.0.0.1:5000`)
-Recommended for **manual end-to-end testing, HR evaluation, and verifying real SQLite persistence**:
-
-**Linux / macOS:**
-```bash
-# 1. Build production React SPA into frontend/dist
-cd frontend && npm install && npm run build && cd ..
-
-# 2. Setup Python venv, auto-seed SQLite, and launch Flask + UI
-python3 -m venv backend/.venv
-backend/.venv/bin/pip install -r backend/requirements.txt
-backend/.venv/bin/python run.py
+```text
+backend/
+  app.py                 Flask app factory and API registration
+  db/                    SQLite schema, connection helpers, sample-data seeder
+  routes/                JSON API endpoints
+  services/              Product, inventory, billing, customer, purchase, and report logic
+  tests/                 Backend service and API tests
+frontend/
+  src/api/               Typed API client and offline demo store
+  src/components/        Shared layout and feature components
+  src/pages/             Dashboard and operational screens
+  src/theme/             Vellum-Cobalt design tokens and theme
+docs/                    Product, architecture, design, and integration notes
+run.py                   Local full-stack launcher
 ```
 
-**Windows (PowerShell):**
+## Setup and start (Windows PowerShell)
+
+Requirements: Python 3.11+ and Node.js 22+.
+
+From the repository root:
+
 ```powershell
-cd frontend; npm install; npm run build; cd ..
 python -m venv backend\.venv
-backend\.venv\Scripts\pip install -r backend\requirements.txt
-backend\.venv\Scripts\python run.py
+backend\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+Set-Location frontend
+npm install
+npm run build
+Set-Location ..
+backend\.venv\Scripts\python.exe run.py
 ```
 
-Open **http://127.0.0.1:5000** in your browser.  
-`run.py` automatically creates `backend/instance/supermarket.db`, seeds 24 Kerala supermarket SKUs, 4 GST-registered suppliers, purchase orders, stock movements, and 7 days of Cash/Debit/Credit transactions, and serves the React UI. Confirm the top-right badge shows **`Local Ready`** (not `Demo Mode`).
+Open **http://127.0.0.1:5000**. The first launch initializes `backend/instance/supermarket.db` and seeds sample products, suppliers, purchase records, stock history, customers, and sales. Later launches keep existing records and do not duplicate the seed data.
 
-### Option B — Developer Mode with Live Frontend Hot Reload (`http://localhost:5173`)
-Recommended for **Person 1** while developing new billing/dashboard screens (`vite.config.ts` proxies `/api/*` to Flask `:5000`):
-- **Terminal 1 (Backend):** `backend/.venv/bin/python run.py` (keeps Flask + SQLite running on `127.0.0.1:5000`)
-- **Terminal 2 (Frontend):** `cd frontend && npm run dev` -> open **http://localhost:5173**
+### Development mode
 
-### Resetting Sample Database Anytime
-```bash
-backend/.venv/bin/python -m backend.db.seed --reset
+Start Flask from the repository root:
+
+```powershell
+backend\.venv\Scripts\python.exe run.py
 ```
 
----
+In another terminal:
 
-## Manual Full-Stack Test Walkthrough (Human QA)
-
-1. **Health & Live Connection:** Visit `http://127.0.0.1:5000/api/health` -> verify `{"status": "ok", "database": "ready"}`. In the app header, verify **`Local Ready`** status dot (`Sync` drawer shows SQLite local mode) and **only** Person 2's 5 tabs (`Products`, `Inventory`, `Purchases`, `Suppliers`, `Reports`).
-2. **Product Catalog (`Products`):**
-   - Press `/` to focus search -> type `മട്ട` or `Matta` or barcode `890143000202` -> press `Enter` -> SKU inspector opens.
-   - Click **Add Product** (or press `n`), create a test SKU, press `F5` to refresh browser -> confirm it persists in SQLite.
-3. **Inventory & Negative-Stock Guard (`Inventory`):**
-   - Switch tabs (`All Stock`, `Low Stock`, `Out of Stock`, `Movement Audit`).
-   - Open **Adjust** (`F2`), enter `-9999` -> verify **"Save Adjustment"** disables cleanly (`Resulting stock cannot go below 0.`). Enter `+5` with a reason -> save and verify the ledger + `Movement Audit` balance update.
-4. **Purchases & Suppliers (`Suppliers`, `Purchases`):**
-   - Click **`8 Low` -> Reorder** (or `Purchases -> Record Purchase`), submit a multi-item purchase -> confirm purchase order receipt renders with State `32` GSTIN and product `stock_qty` increased on `Inventory`.
-5. **Reports & Exports (`Reports`):**
-   - Filter date range (`Today`, `Last 7 Days`), verify `100%` Cash/Debit/Credit split, click **Low-Stock Report -> Export CSV** to verify downloadable backend CSV.
-
----
-
-## Verification & Quality Gates
-
-```bash
-# Backend pytest suite (94%+ coverage) & Ruff lint
-cd backend && .venv/bin/pytest -v --cov=. --cov-report=term-missing && .venv/bin/ruff check .
-
-# Frontend TypeScript check, Vitest TDD suite, Astryx doctor & production build
-cd frontend && npx tsc --noEmit && npm test && npm run build && npx astryx doctor --built dist
+```powershell
+Set-Location frontend
+npm run dev
 ```
 
----
+Open **http://localhost:5173**. Vite proxies `/api` requests to Flask on port 5000.
 
-## Documentation & Person 1 Handoff
+## Demonstration workflow
 
-- **[Person 1 Developer Handoff & Integration Contract](docs/integration-contract.md)** — Step-by-step guide, pre-provisioned SQLite tables (`customers`, `sales`, `sale_items`, `customer_payments`), `InventoryService.deduct_stock_for_sale(...)` checkout transaction hook, reusable endpoints, and `AppFrame` routing instructions for Person 1.
-- **[Product Requirements (PRD)](docs/PRD.md)**
-- **[System Architecture](docs/ARCHITECTURE.md)**
-- **[Design System (`vellum-cobalt`)](docs/DESIGN.md)**
-- **[Engineering & TDD Rules](docs/RULES.md)**
+1. Start on **Dashboard** and review today's sales, transaction count, customer credit, and low-stock products.
+2. Open **Products** to search the sample catalogue or create a product. Set opening stock on the product form, or adjust it from **Inventory**.
+3. Open **Suppliers** and **Purchases** to select a supplier, add one or more products, save a purchase, and verify stock increases in Inventory.
+4. Open **Customers** to create a sample customer and view the credit ledger.
+5. Open **Billing**, add a product, adjust cart quantities, choose Cash or Debit, then complete checkout and print the invoice.
+6. For a credit sale, choose **Credit**, select the customer, and complete checkout. Confirm that stock falls and the customer's balance rises.
+7. In **Customers**, open that customer's ledger and record a payment no greater than the outstanding balance.
+8. Open **Reports** to verify daily sales, payment summaries, purchase history, customer credit, and transaction history.
+
+Use sample names and phone numbers for demonstrations; do not enter private customer information into shared demo environments.
+
+## Tests and quality checks
+
+From the repository root:
+
+```powershell
+Set-Location backend
+.venv\Scripts\python.exe -m pytest
+.venv\Scripts\ruff.exe check .
+Set-Location ..\frontend
+npm test
+npx tsc --noEmit
+npm run build
+```
+
+The backend integration tests exercise purchase → stock → credit sale → payment → daily report using an isolated test database.
+
+## Database and sample data
+
+The default SQLite file is `backend/instance/supermarket.db`. To use another local database file, set `SUPERMARKET_DB_PATH` before starting the app. Existing data is not reset automatically.
+
+To explicitly recreate the sample database, stop the application and run:
+
+```powershell
+backend\.venv\Scripts\python.exe -m backend.db.seed --reset
+```
+
+`--reset` deletes the selected SQLite database file before reseeding; only use it when the existing local data is disposable.
+
+## Further documentation
+
+- [Product requirements](docs/PRD.md)
+- [System architecture](docs/ARCHITECTURE.md)
+- [Design system](docs/DESIGN.md)
+- [Integration contract](docs/integration-contract.md)
+- [Engineering rules](docs/RULES.md)

@@ -94,7 +94,11 @@ body {
 
 .pos-table-scroll .astryx-table,
 .pos-table-scroll table {
-  min-width: 720px;
+  min-width: 720px !important;
+}
+
+.dashboard-sales-table .astryx-table {
+  min-width: 600px !important;
 }
 
 .pos-segmented-scroll {
@@ -121,6 +125,25 @@ body {
   header,
   [data-no-print="true"] {
     display: none;
+  }
+
+  body.print-invoice * {
+    visibility: hidden !important;
+  }
+
+  body.print-invoice [data-print-invoice="true"],
+  body.print-invoice [data-print-invoice="true"] * {
+    visibility: visible !important;
+  }
+
+  body.print-invoice [data-print-invoice="true"] {
+    position: fixed !important;
+    inset: 0 !important;
+    z-index: 99999 !important;
+    width: 100% !important;
+    max-width: none !important;
+    background: white !important;
+    box-shadow: none !important;
   }
 
   body {
