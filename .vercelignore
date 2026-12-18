@@ -1,0 +1,17 @@
+.git
+.agent-state
+.freebuff
+backend/.venv
+backend/instance
+backend/tests
+backend/__pycache__
+**/__pycache__
+.pytest_cache
+.ruff_cache
+frontend/node_modules
+frontend/dist
+submission
+docs
+*.db
+*.db-wal
+*.db-shm

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import tempfile
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -22,7 +23,12 @@ DEFAULT_REORDER_LEVEL = 10
 def get_database_path() -> Path:
     """Resolve the active SQLite database path from environment or default."""
     env_path = os.environ.get("SUPERMARKET_DB_PATH")
-    return Path(env_path) if env_path else DEFAULT_DB_PATH
+    if env_path:
+        return Path(env_path)
+    if os.environ.get("VERCEL"):
+        # Vercel functions have a read-only filesystem except for /tmp.
+        return Path(tempfile.gettempdir()) / "supermarket.db"
+    return DEFAULT_DB_PATH
 
 
 def get_cloud_database_url() -> str | None:
